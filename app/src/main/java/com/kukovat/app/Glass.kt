@@ -225,3 +225,42 @@ fun GlassPicker(
         }
     }
 }
+
+@Composable
+fun GlassConfirm(
+    title: String,
+    text: String,
+    confirm: String,
+    dismiss: String,
+    tint: Color = Color(0xFF34D399),
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        var shown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { shown = true }
+        val shape = RoundedCornerShape(28.dp)
+        AnimatedVisibility(
+            visible = shown,
+            enter = fadeIn(tween(160)) + scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.88f)
+        ) {
+            Column(
+                Modifier
+                    .padding(horizontal = 32.dp)
+                    .widthIn(max = 360.dp)
+                    .clip(shape)
+                    .background(Color(0xF2102A4A))
+                    .glass(shape, 0.12f)
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(dismiss, Modifier.weight(1f)) { onDismiss() }
+                    GlassButton(confirm, Modifier.weight(1f), tint) { onConfirm() }
+                }
+            }
+        }
+    }
+}

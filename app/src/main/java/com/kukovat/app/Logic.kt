@@ -41,3 +41,28 @@ fun stageOf(s: ContractState): Stage {
         else -> Stage.START
     }
 }
+
+enum class Phase { NONE, CONTRACT, ROAD_HOME, HOME, ROAD_SEA }
+
+data class HomeState(
+    val daysHome: Int,
+    val leaveTotal: Int,
+    val leaveEnd: LocalDate,
+    val soonSea: Boolean,
+    val departure: LocalDate?,
+    val daysToTarget: Int
+) {
+    val percent: Double
+        get() = if (leaveTotal <= 0) 100.0 else (daysHome * 100.0 / leaveTotal).coerceIn(0.0, 100.0)
+    val boardingDay: Boolean
+        get() = departure != null && daysToTarget <= 0
+}
+
+fun homeState(homeSince: LocalDate, leaveTotal: Int, departure: LocalDate?, today: LocalDate): HomeState {
+    val daysHome = ChronoUnit.DAYS.between(homeSince, today).toInt().coerceAtLeast(0)
+    val leaveEnd = homeSince.plusDays(leaveTotal.toLong())
+    val target = departure ?: leaveEnd
+    val daysToTarget = ChronoUnit.DAYS.between(today, target).toInt()
+    val soon = !today.isBefore(target.minusMonths(1))
+    return HomeState(daysHome, leaveTotal, leaveEnd, soon, departure, daysToTarget)
+}

@@ -3,6 +3,7 @@ package com.kukovat.app
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 
 data class HistoryItem(val startEpochDay: Long, val months: Int, val elapsed: Int, val total: Int)
 
@@ -46,4 +47,39 @@ class Store(ctx: Context) {
         arr.put(JSONObject().put("s", h.startEpochDay).put("m", h.months).put("e", h.elapsed).put("t", h.total))
         sp.edit().putString("history", arr.toString()).apply()
     }
+
+    var phase: Phase
+        get() = try {
+            Phase.valueOf(sp.getString("phase", null) ?: if (contract() != null) "CONTRACT" else "NONE")
+        } catch (e: Exception) {
+            Phase.NONE
+        }
+        set(v) { sp.edit().putString("phase", v.name).apply() }
+
+    var homeSince: Long
+        get() = sp.getLong("homeSince", -1L)
+        set(v) { sp.edit().putLong("homeSince", v).apply() }
+
+    fun homeSinceDate(fallback: LocalDate): LocalDate =
+        if (homeSince < 0) fallback else LocalDate.ofEpochDay(homeSince)
+
+    var leaveDays: Int
+        get() = sp.getInt("leaveDays", 0)
+        set(v) { sp.edit().putInt("leaveDays", v).apply() }
+
+    fun leaveTotal(): Int = if (leaveDays > 0) leaveDays else (history().lastOrNull()?.total ?: 180)
+
+    var departure: Long
+        get() = sp.getLong("departure", -1L)
+        set(v) { sp.edit().putLong("departure", v).apply() }
+
+    fun departureDate(): LocalDate? = if (departure < 0) null else LocalDate.ofEpochDay(departure)
+
+    var callNotified: Boolean
+        get() = sp.getBoolean("callNotified", false)
+        set(v) { sp.edit().putBoolean("callNotified", v).apply() }
+
+    var homeCount: Int
+        get() = sp.getInt("homeCount", 0)
+        set(v) { sp.edit().putInt("homeCount", v).apply() }
 }
