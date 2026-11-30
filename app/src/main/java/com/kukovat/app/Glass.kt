@@ -1,6 +1,17 @@
 package com.kukovat.app
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -134,21 +145,81 @@ fun GlassDropdown(
     var open by remember { mutableStateOf(false) }
     Column(modifier) {
         Text(label, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp))
-        Box {
-            Row(
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .glass(RoundedCornerShape(16.dp), 0.1f)
+                .clickable { open = true }
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(value, color = Color.White, fontSize = 16.sp)
+            Text("▾", color = Color.White.copy(alpha = 0.7f))
+        }
+    }
+    if (open) {
+        GlassPicker(label, options, options.indexOf(value).coerceAtLeast(0), { open = false }) { i ->
+            onSelect(i)
+            open = false
+        }
+    }
+}
+
+@Composable
+fun GlassPicker(
+    title: String,
+    options: List<String>,
+    selected: Int,
+    onDismiss: () -> Unit,
+    onPick: (Int) -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        var shown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { shown = true }
+        val shape = RoundedCornerShape(28.dp)
+        AnimatedVisibility(
+            visible = shown,
+            enter = fadeIn(tween(160)) + scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.88f)
+        ) {
+            val state = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, selected - 2))
+            Column(
                 Modifier
-                    .fillMaxWidth()
-                    .glass(RoundedCornerShape(16.dp), 0.1f)
-                    .clickable { open = true }
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 40.dp)
+                    .widthIn(max = 340.dp)
+                    .heightIn(max = 440.dp)
+                    .clip(shape)
+                    .background(Color(0xF2102A4A))
+                    .glass(shape, 0.12f)
+                    .padding(vertical = 14.dp)
             ) {
-                Text(value, color = Color.White, fontSize = 16.sp)
-                Text("▾", color = Color.White.copy(alpha = 0.7f))
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEachIndexed { i, o ->
-                    DropdownMenuItem(text = { Text(o) }, onClick = { onSelect(i); open = false })
+                Text(
+                    title,
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(start = 22.dp, bottom = 8.dp)
+                )
+                LazyColumn(state = state) {
+                    itemsIndexed(options) { i, o ->
+                        val sel = i == selected
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (sel) Brush.horizontalGradient(listOf(Color(0x5538BDF8), Color(0x1A38BDF8)))
+                                    else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                )
+                                .clickable { onPick(i) }
+                                .padding(vertical = 13.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                o,
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    }
                 }
             }
         }

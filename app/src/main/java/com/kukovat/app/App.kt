@@ -2,6 +2,12 @@ package com.kukovat.app
 
 import android.Manifest
 import android.content.Context
+import android.net.Uri
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.VideoView
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -57,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +84,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -85,9 +93,37 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.sqrt
 
+fun hasVideo(ctx: Context, name: String): Boolean =
+    ctx.resources.getIdentifier(name, "raw", ctx.packageName) != 0
+
+val SECRETS = listOf(
+    MemeData("🫡", "Ты нашёл секрет", "Капитан в курсе. Но никому не говори"),
+    MemeData("🤡", "Дурак ты, боцман, и шутки твои дурацкие"),
+    MemeData("⛵", "Капитан, попутный ветер! Время отплывать кукухой!"),
+    MemeData("🐙", "Кракен передаёт привет", "Он тоже хочет домой"),
+    MemeData("🏴‍☠️", "Йо-хо-хо и бутылка… компота", "Пьём строго по расписанию"),
+    MemeData("🧽", "Драить палубу — лучшее средство от мыслей о доме"),
+    MemeData("🦜", "Попугай боцмана выучил новое слово", "Тебе лучше не знать, какое"),
+    MemeData("⚓", "Якорь тебе в порт приписки, дорогой"),
+    MemeData("🌊", "Волна сказала: «Держись»", "Ты и так держишься"),
+    MemeData("🍝", "В столовой опять макароны по-флотски", "Кок собой гордится"),
+    MemeData("🧭", "Компас показывает на дом", "Рулевой делает вид, что не замечает"),
+    MemeData("🐟", "Рыба не клюёт, контракт не кончается", "Баланс во Вселенной"),
+    MemeData("📡", "Связь появилась на три секунды", "Ты успел моргнуть"),
+    MemeData("🍺", "Боцман сказал: «Завтра отдохнём»", "Это было вчера"),
+    MemeData("🐳", "Кит в курсе твоего контракта", "И сочувствует"),
+    MemeData("🔔", "Пробили склянки", "Что они означали, никто не понял")
+)
+
 enum class Dlg { NONE, ACH, HIST, HOME }
 
-data class MemeData(val emoji: String, val caption: String, val sub: String? = null, val res: String? = null)
+data class MemeData(
+    val emoji: String,
+    val caption: String,
+    val sub: String? = null,
+    val res: String? = null,
+    val next: MemeData? = null
+)
 
 @Composable
 fun App() {
@@ -100,6 +136,7 @@ fun App() {
     var fx by remember { mutableIntStateOf(0) }
     var banner by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var unitIdx by remember { mutableIntStateOf(0) }
+    var lastSecret by remember { mutableIntStateOf(-1) }
     var dialog by remember { mutableStateOf(Dlg.NONE) }
     var job by remember { mutableStateOf<Job?>(null) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -138,17 +175,36 @@ fun App() {
 
     fun mock() {
         job?.cancel()
-        Sfx.laugh(ctx)
-        overlay = MemeData("😹", "Ахахахахах!", null, "meme_cat_laugh")
-        job = scope.launch {
-            delay(2600)
-            overlay = MemeData("🐟", "No no no, mister fish, you won't go to your family", null, "meme_nonono")
+        val nono = MemeData("🐟", "No no no, mister fish, you won't go to your family", null, "meme_nonono")
+        if (hasVideo(ctx, "meme_cat_laugh")) {
+            overlay = MemeData("😹", "Ахахахахах!", null, "meme_cat_laugh", nono)
+        } else {
+            Sfx.laugh(ctx)
+            overlay = MemeData("😹", "Ахахахахах!", null, "meme_cat_laugh")
+            job = scope.launch {
+                delay(2600)
+                overlay = nono
+            }
         }
     }
 
     fun dismiss() {
         job?.cancel()
         overlay = null
+    }
+
+    fun videoEnded(m: MemeData) {
+        if (overlay != m) return
+        job?.cancel()
+        job = scope.launch {
+            if (m.next != null) {
+                delay(350)
+                overlay = m.next
+            } else {
+                delay(900)
+                overlay = null
+            }
+        }
     }
 
     ShakeEffect { say(SHAKES.random()) }
@@ -179,7 +235,12 @@ fun App() {
                             job?.cancel()
                             fx++
                             Sfx.win(ctx)
-                            overlay = MemeData("🫡", "Ты нашёл секрет", "Капитан в курсе. Но никому не говори")
+                            var pick: Int
+                            do {
+                                pick = SECRETS.indices.random()
+                            } while (pick == lastSecret && SECRETS.size > 1)
+                            lastSecret = pick
+                            overlay = SECRETS[pick]
                         })
                     }
             )
@@ -273,7 +334,7 @@ fun App() {
         }
 
         FireworksOverlay(fx)
-        MemeOverlay(overlay) { dismiss() }
+        MemeOverlay(overlay, onDismiss = { dismiss() }, onVideoEnd = { m -> videoEnded(m) })
         BannerPill(banner)
     }
 
@@ -496,13 +557,13 @@ fun ShipProgress(percent: Double, stage: Stage) {
 }
 
 @Composable
-fun MemeOverlay(meme: MemeData?, onDismiss: () -> Unit) {
+fun MemeOverlay(meme: MemeData?, onDismiss: () -> Unit, onVideoEnd: (MemeData) -> Unit) {
     val holder = remember { object { var v: MemeData? = null } }
     if (meme != null) holder.v = meme
     AnimatedVisibility(
         visible = meme != null,
-        enter = fadeIn() + scaleIn(spring(dampingRatio = 0.55f, stiffness = 300f), initialScale = 0.6f),
-        exit = fadeOut() + scaleOut(targetScale = 0.8f)
+        enter = fadeIn(tween(160)) + scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.85f),
+        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.92f)
     ) {
         Box(
             Modifier.fillMaxSize().background(Color(0xAA000000)).clickable(
@@ -518,7 +579,7 @@ fun MemeOverlay(meme: MemeData?, onDismiss: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    MemeImage(m)
+                    MemeImage(m) { onVideoEnd(m) }
                     Text(m.caption, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     if (m.sub != null) {
                         Text(m.sub, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, textAlign = TextAlign.Center)
@@ -531,19 +592,59 @@ fun MemeOverlay(meme: MemeData?, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun MemeImage(m: MemeData) {
+fun MemeImage(m: MemeData, onEnd: () -> Unit = {}) {
     val ctx = LocalContext.current
-    val id = remember(m.res) {
+    val videoId = remember(m.res) {
+        if (m.res == null) 0 else ctx.resources.getIdentifier(m.res, "raw", ctx.packageName)
+    }
+    val imageId = remember(m.res) {
         if (m.res == null) 0 else ctx.resources.getIdentifier(m.res, "drawable", ctx.packageName)
     }
-    if (id != 0) {
-        Image(
-            painterResource(id), contentDescription = null,
-            modifier = Modifier.size(260.dp).clip(RoundedCornerShape(20.dp)),
-            contentScale = ContentScale.Fit
-        )
-    } else {
-        Text(m.emoji, fontSize = 96.sp)
+    key(m.res ?: m.caption) {
+        if (videoId != 0) {
+            val holder = remember { arrayOfNulls<VideoView>(1) }
+            val end = rememberUpdatedState(onEnd)
+            DisposableEffect(Unit) { onDispose { holder[0]?.stopPlayback() } }
+            AndroidView(
+                modifier = Modifier.size(280.dp),
+                factory = { c ->
+                    val frame = FrameLayout(c)
+                    val vv = VideoView(c)
+                    holder[0] = vv
+                    vv.visibility = View.INVISIBLE
+                    vv.setVideoURI(Uri.parse("android.resource://${c.packageName}/$videoId"))
+                    vv.setOnCompletionListener { end.value() }
+                    vv.setOnErrorListener { _, _, _ ->
+                        end.value()
+                        true
+                    }
+                    frame.addView(
+                        vv,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            Gravity.CENTER
+                        )
+                    )
+                    frame
+                }
+            )
+            LaunchedEffect(Unit) {
+                delay(240)
+                holder[0]?.let {
+                    it.visibility = View.VISIBLE
+                    it.start()
+                }
+            }
+        } else if (imageId != 0) {
+            Image(
+                painterResource(imageId), contentDescription = null,
+                modifier = Modifier.size(260.dp).clip(RoundedCornerShape(20.dp)),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            Text(m.emoji, fontSize = 96.sp)
+        }
     }
 }
 
@@ -562,7 +663,12 @@ fun BannerPill(banner: Pair<Int, String>?) {
                 color = Color.White,
                 fontSize = 15.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(16.dp).glass(RoundedCornerShape(24.dp), 0.2f).padding(horizontal = 20.dp, vertical = 12.dp)
+                modifier = Modifier
+                    .padding(16.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xF0123A5E))
+                    .glass(RoundedCornerShape(24.dp), 0.18f)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
             )
         }
     }
