@@ -82,4 +82,28 @@ class Store(ctx: Context) {
     var homeCount: Int
         get() = sp.getInt("homeCount", 0)
         set(v) { sp.edit().putInt("homeCount", v).apply() }
+
+    fun trip(): Trip? = tripFromJson(sp.getString("trip", null))
+
+    fun saveTrip(t: Trip?) {
+        val e = sp.edit()
+        if (t == null) e.remove("trip") else e.putString("trip", t.toJson())
+        e.apply()
+    }
+
+    var alarmCodes: String
+        get() = sp.getString("alarmCodes", "") ?: ""
+        set(v) { sp.edit().putString("alarmCodes", v).apply() }
+
+    var windowSeats: Int
+        get() = sp.getInt("windowSeats", 0)
+        set(v) { sp.edit().putInt("windowSeats", v).apply() }
+
+    var maxSegments: Int
+        get() = sp.getInt("maxSegments", 0)
+        set(v) { sp.edit().putInt("maxSegments", v).apply() }
+
+    var tripsDone: Int
+        get() = sp.getInt("tripsDone", 0)
+        set(v) { sp.edit().putInt("tripsDone", v).apply() }
 }

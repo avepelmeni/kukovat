@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -152,6 +153,8 @@ fun App() {
     var departure by remember { mutableStateOf(store.departureDate()) }
     var splash by rememberSaveable { mutableStateOf(true) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
+    var trip by remember { mutableStateOf(store.trip()) }
+    var editingTrip by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(Dlg.NONE) }
     var job by remember { mutableStateOf<Job?>(null) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -222,11 +225,30 @@ fun App() {
         }
     }
 
+    fun clearTrip() {
+        store.saveTrip(null)
+        trip = null
+        editingTrip = false
+        TripAlarms.cancelAll(ctx)
+        TripNotifier.cancelLive(ctx)
+    }
+
     fun setPhase(p: Phase) {
+        val toRoad = p == Phase.ROAD_HOME || p == Phase.ROAD_SEA
+        val fromRoad = phase == Phase.ROAD_HOME || phase == Phase.ROAD_SEA
+        if (!toRoad) {
+            val tt = trip
+            if (fromRoad && tt != null && tripStatus(tt, System.currentTimeMillis()).kind == Kind.DONE) {
+                store.tripsDone = store.tripsDone + 1
+            }
+            clearTrip()
+        }
         store.phase = p
         phase = p
         ContractWidget.updateAll(ctx)
     }
+
+    LaunchedEffect(phase, trip) { TripNotifier.refresh(ctx) }
 
     ShakeEffect { say(SHAKES.random()) }
 
@@ -242,6 +264,7 @@ fun App() {
             Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -327,31 +350,77 @@ fun App() {
                         ) { startingContract = true }
                     }
                 )
-            } else if (phase == Phase.ROAD_HOME) {
-                RoadSection(true, today) {
-                    confirm = Confirm(
-                        "Наконец-то дома?",
-                        "Чемодан в прихожей, ботинки сняты?",
-                        "Ботинки сняты",
-                        "Ещё в пути"
-                    ) {
-                        store.homeSince = today.toEpochDay()
-                        store.departure = -1L
-                        departure = null
-                        store.callNotified = false
-                        store.homeCount = store.homeCount + 1
-                        setPhase(Phase.HOME)
-                        celebrate(null, MemeData("🏡", "Наконец-то дома!", HOME_ARRIVALS.random(), "meme_finally_home"))
+            } else if (phase == Phase.ROAD_HOME || phase == Phase.ROAD_SEA) {
+                val toHome = phase == Phase.ROAD_HOME
+                val tr = trip
+                val arrive: () -> Unit = {
+                    if (toHome) {
+                        confirm = Confirm(
+                            "Наконец-то дома?",
+                            "Чемодан в прихожей, ботинки сняты?",
+                            "Ботинки сняты",
+                            "Ещё в пути"
+                        ) {
+                            store.homeSince = today.toEpochDay()
+                            store.departure = -1L
+                            departure = null
+                            store.callNotified = false
+                            store.homeCount = store.homeCount + 1
+                            setPhase(Phase.HOME)
+                            celebrate(null, MemeData("🏡", "Наконец-то дома!", HOME_ARRIVALS.random(), "meme_finally_home"))
+                        }
+                    } else {
+                        confirm = Confirm(
+                            "Уже на борту?",
+                            "Начинаем отсчёт контракта?",
+                            "Принял вахту",
+                            "Ещё в пути"
+                        ) { startingContract = true }
                     }
                 }
-            } else if (phase == Phase.ROAD_SEA) {
-                RoadSection(false, today) {
-                    confirm = Confirm(
-                        "Уже на борту?",
-                        "Начинаем отсчёт контракта?",
-                        "Принял вахту",
-                        "Ещё в пути"
-                    ) { startingContract = true }
+                if (editingTrip) {
+                    TripEditor(
+                        today = today,
+                        initial = tr,
+                        onSeat = { say(it) },
+                        onSave = { t ->
+                            store.saveTrip(t)
+                            trip = t
+                            editingTrip = false
+                            TripAlarms.schedule(ctx, t)
+                            TripNotifier.refresh(ctx)
+                            ContractWidget.updateAll(ctx)
+                            store.maxSegments = maxOf(store.maxSegments, t.segments.size)
+                            val planeSeats = t.segments.filter { it.type == Transport.PLANE }
+                            if (planeSeats.any { seatPosition(it.seat) == 0 }) store.windowSeats = store.windowSeats + 1
+                            say("Маршрут сохранён. Напоминания включены ⏰")
+                            if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        },
+                        onCancel = { editingTrip = false }
+                    )
+                } else if (tr != null) {
+                    TripSection(
+                        trip = tr,
+                        toHome = toHome,
+                        onEdit = { editingTrip = true },
+                        onRemove = {
+                            confirm = Confirm(
+                                "Убрать маршрут?",
+                                "Напоминания и таймер пропадут. Маршрут можно собрать заново.",
+                                "Убрать",
+                                "Оставить"
+                            ) {
+                                store.saveTrip(null)
+                                trip = null
+                                TripAlarms.cancelAll(ctx)
+                                TripNotifier.cancelLive(ctx)
+                                ContractWidget.updateAll(ctx)
+                            }
+                        },
+                        onArrive = arrive
+                    )
+                } else {
+                    RoadSection(toHome, today, { editingTrip = true }, arrive)
                 }
             } else if (c != null && st != null && stage != null) {
                 CounterCard(st, stage, unitIdx) { unitIdx = (unitIdx + 1) % UNITS.size }
@@ -383,7 +452,7 @@ fun App() {
                                 store.survived = true
                                 celebrate(
                                     MemeData("🎉", "Ты выжил", null, null),
-                                    MemeData("🎮", "Поздравляю, вы прошли игру", null, "meme_win")
+                                    MemeData("🏠", "Я буду дома вовремя", null, "meme_home")
                                 )
                             } else {
                                 celebrate(null, MemeData("🏠", "Я буду дома вовремя", null, "meme_home"))
@@ -460,7 +529,7 @@ fun App() {
                 contract = null
                 dialog = Dlg.NONE
                 setPhase(Phase.ROAD_HOME)
-                celebrate(null, MemeData("🏠", "Счастливого пути домой!", "Береговая жизнь ждёт"))
+                celebrate(null, MemeData("🏠", "Я буду дома вовремя", null, "meme_home"))
             },
             onDismiss = { dialog = Dlg.NONE }
         )
@@ -489,7 +558,7 @@ fun App() {
             st?.percent ?: 0.0,
             hist.maxOfOrNull { if (it.total > 0) it.elapsed * 100.0 / it.total else 0.0 } ?: 0.0
         )
-        val list = achievements(maxEl, maxPct, hist.size, store.survived, store.homeCount)
+        val list = achievements(maxEl, maxPct, hist.size, store.survived, store.homeCount, store.windowSeats, store.maxSegments, store.tripsDone)
         AlertDialog(
             onDismissRequest = { dialog = Dlg.NONE },
             containerColor = Color(0xFF10263F),
@@ -922,7 +991,7 @@ fun HomeSection(
 }
 
 @Composable
-fun RoadSection(toHome: Boolean, today: LocalDate, onArrive: () -> Unit) {
+fun RoadSection(toHome: Boolean, today: LocalDate, onAddTrip: () -> Unit, onArrive: () -> Unit) {
     val lines = if (toHome) ROAD_HOME_LINES else ROAD_SEA_LINES
     val line = lines[today.dayOfYear % lines.size]
     val inf = rememberInfiniteTransition(label = "roadBob")
@@ -948,6 +1017,8 @@ fun RoadSection(toHome: Boolean, today: LocalDate, onArrive: () -> Unit) {
         Text(line, color = Color.White, fontSize = 17.sp, textAlign = TextAlign.Center)
     }
     Spacer(Modifier.height(16.dp))
+    GlassButton("🗺️ Добавить маршрут", Modifier.fillMaxWidth(), Color(0xFF38BDF8)) { onAddTrip() }
+    Spacer(Modifier.height(12.dp))
     GlassButton(
         if (toHome) "🏡 Наконец-то дома" else "⚓ Я на судне",
         Modifier.fillMaxWidth(),

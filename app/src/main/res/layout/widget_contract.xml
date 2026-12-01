@@ -25,6 +25,15 @@
         android:textSize="34sp"
         android:textStyle="bold" />
 
+    <Chronometer
+        android:id="@+id/widget_timer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="#FFFFFF"
+        android:textSize="30sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/widget_sub"
         android:layout_width="wrap_content"

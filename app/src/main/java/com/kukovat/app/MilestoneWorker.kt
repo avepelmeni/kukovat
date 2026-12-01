@@ -18,6 +18,7 @@ class MilestoneWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, para
         val ctx = applicationContext
         val store = Store(ctx)
         ContractWidget.updateAll(ctx)
+        TripNotifier.refresh(ctx)
         when (store.phase) {
             Phase.CONTRACT -> {
                 val c = store.contract() ?: return Result.success()

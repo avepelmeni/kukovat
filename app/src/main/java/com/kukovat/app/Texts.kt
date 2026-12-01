@@ -80,7 +80,10 @@ fun formatDate(d: LocalDate): String =
 
 data class Ach(val emoji: String, val title: String, val desc: String, val done: Boolean)
 
-fun achievements(maxElapsed: Int, maxPct: Double, hist: Int, survived: Boolean, homeCount: Int): List<Ach> = listOf(
+fun achievements(
+    maxElapsed: Int, maxPct: Double, hist: Int, survived: Boolean, homeCount: Int,
+    windowSeats: Int, maxSegments: Int, tripsDone: Int
+): List<Ach> = listOf(
     Ach("⚓", "Первый день", "Прожить хотя бы день на борту", maxElapsed >= 1),
     Ach("📅", "Неделя без берега", "7 дней контракта", maxElapsed >= 7),
     Ach("🌐", "Первый экватор", "Дойти до 50%", maxPct >= 50.0),
@@ -89,7 +92,10 @@ fun achievements(maxElapsed: Int, maxPct: Double, hist: Int, survived: Boolean, 
     Ach("🐟", "Перекуковал", "Остаться дольше контракта", maxPct > 100.0),
     Ach("🎮", "Ты выжил", "Пройти игру после 110%", survived),
     Ach("🧭", "Ветеран", "Закрыть 3 контракта", hist >= 3),
-    Ach("🏡", "Наконец-то дома", "Вернуться домой после контракта", homeCount >= 1)
+    Ach("🏡", "Наконец-то дома", "Вернуться домой после контракта", homeCount >= 1),
+    Ach("🪟", "У окошка", "Взять в самолёте место у иллюминатора", windowSeats >= 1),
+    Ach("🔁", "Король пересадок", "Маршрут из трёх рейсов и больше", maxSegments >= 3),
+    Ach("🏁", "Всё по расписанию", "Пройти маршрут до конца", tripsDone >= 1)
 )
 
 // ---------- Фаза «Дома» и «Скоро в море» ----------
@@ -212,6 +218,136 @@ fun homeView(hs: HomeState, today: LocalDate): HomeView {
             "Пора в море!", -d,
             if (hs.departure != null) "дней после даты вылета" else "дней сверх отпуска",
             seaLine(d), seaMood(d), quote, p
+        )
+    }
+}
+
+// ---------- Дорога: ожидание посадки и поездка ----------
+
+val WAIT_LINES: Map<Transport, List<String>> = mapOf(
+    Transport.PLANE to listOf(
+        "Аэропорт: место, где время течёт по-особенному",
+        "Регистрация, паспорт, кофе. Строго по порядку"
+    ),
+    Transport.TRAIN to listOf(
+        "Вокзал гудит. Твой поезд тоже скоро загудит",
+        "Перрон, чай, проводница. Классика"
+    ),
+    Transport.BUS to listOf(
+        "Автовокзал. Расписание — понятие философское",
+        "Автобус придёт. Когда-нибудь. Но придёт"
+    ),
+    Transport.BOAT to listOf(
+        "Причал. Катер любит опаздывать красиво",
+        "Пристань качается. Привыкай"
+    ),
+    Transport.TAXI to listOf(
+        "Такси будет вовремя. Наверное",
+        "Водитель уже едет. Он так говорит"
+    )
+)
+
+val MOVE_LINES: Map<Transport, List<String>> = mapOf(
+    Transport.PLANE to listOf(
+        "Высота десять тысяч метров. Кукуха чуть выше",
+        "За бортом минус пятьдесят. В салоне — сухой паёк"
+    ),
+    Transport.TRAIN to listOf(
+        "Колёса стучат, чай остывает",
+        "За окном мелькают столбы. Считай их, помогает"
+    ),
+    Transport.BUS to listOf(
+        "Автобус трясёт, зато едет",
+        "Лоб к стеклу, наушники в уши. Классика жанра"
+    ),
+    Transport.BOAT to listOf(
+        "Волны знакомые, качка родная",
+        "Катер идёт, ветер в лицо. Почти круиз"
+    ),
+    Transport.TAXI to listOf(
+        "Таксист знает короткую дорогу. Он так говорит",
+        "Счётчик тикает громче, чем часы"
+    )
+)
+
+val WAIT_QUOTES = listOf(
+    "Ждать и догонять — два главных навыка моряка.",
+    "Чемодан собран. Нервы — нет.",
+    "Паспорт на месте? Проверь ещё раз. И ещё.",
+    "Табло врёт только по мелочам.",
+    "Лучшее время для чая — перед посадкой.",
+    "Если рейс задержали, значит, у тебя есть время на булочку.",
+    "В аэропорту всегда пахнет чужими отпусками.",
+    "Опоздать нельзя. Прийти заранее — можно и нужно.",
+    "Ожидание — тоже часть контракта.",
+    "Сумку не бросай. Нервы тоже."
+)
+
+val MOVE_QUOTES = listOf(
+    "Дорога — это когда ты уже не там и ещё не здесь.",
+    "Каждый километр — минус один в счётчике.",
+    "В дороге все философы. И немного моряки.",
+    "Приедешь — расскажешь. Сейчас просто едь.",
+    "Вперёд, к берегу. Или от него. Смотря куда.",
+    "Телефон на зарядку, терпение на максимум.",
+    "Пока едешь, время идёт само. Это бесплатная услуга.",
+    "Пересадка — это маленькое приключение. Нет, не маленькое.",
+    "Окно, чай и тишина. Почти медитация.",
+    "Дорога всегда короче, чем кажется. Иногда."
+)
+
+data class TripView(
+    val headline: String,
+    val unit: String,
+    val line: String,
+    val mood: String,
+    val quote: String
+)
+
+fun waitMood(leftMs: Long): String = when {
+    leftMs > 3 * 3_600_000L -> "Спокойное ожидание ☕"
+    leftMs > 3_600_000L -> "Пора собираться 🎒"
+    leftMs > 30 * 60_000L -> "Почти на посадке 🚪"
+    else -> "Бегом на посадку 🏃"
+}
+
+fun moveMood(type: Transport): String = when (type) {
+    Transport.PLANE -> "Высота набрана ✈️"
+    Transport.TRAIN -> "Колёса стучат 🚆"
+    Transport.BUS -> "Дорожная тряска 🚌"
+    Transport.BOAT -> "Качка в радость 🌊"
+    Transport.TAXI -> "Счётчик тикает 🚕"
+}
+
+fun tripView(ts: TripStatus, seg: Segment, toHome: Boolean, today: LocalDate, now: Long): TripView {
+    val day = today.dayOfYear
+    return when (ts.kind) {
+        Kind.WAIT -> {
+            val lines = WAIT_LINES.getValue(seg.type)
+            TripView(
+                if (ts.seg == 0) "До отправления" else "До следующего рейса",
+                "ожидание посадки",
+                lines[(day + ts.seg) % lines.size],
+                waitMood(ts.targetMs - now),
+                WAIT_QUOTES[(day + ts.seg) % WAIT_QUOTES.size]
+            )
+        }
+        Kind.MOVE -> {
+            val lines = MOVE_LINES.getValue(seg.type)
+            TripView(
+                if (!ts.isLast) "До пересадки" else if (toHome) "До дома" else "До судна",
+                "в пути",
+                lines[(day + ts.seg) % lines.size],
+                moveMood(seg.type),
+                MOVE_QUOTES[(day + ts.seg) % MOVE_QUOTES.size]
+            )
+        }
+        Kind.DONE -> TripView(
+            "Ты на месте?",
+            "рейсы закончились",
+            "Маршрут пройден. Осталось нажать кнопку",
+            "Финишная прямая 🏁",
+            MOVE_QUOTES[day % MOVE_QUOTES.size]
         )
     }
 }
