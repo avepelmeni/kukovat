@@ -92,6 +92,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import kotlin.math.sqrt
 
@@ -155,14 +156,21 @@ fun App() {
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     var trip by remember { mutableStateOf(store.trip()) }
     var editingTrip by remember { mutableStateOf(false) }
+    var nowDt by remember { mutableStateOf(LocalDateTime.now()) }
+    var onboard by remember { mutableIntStateOf(0) }
+    var joke by remember { mutableStateOf<String?>(null) }
+    var lastJoke by remember { mutableIntStateOf(-1) }
+    var jokesOn by remember { mutableStateOf(store.jokesPush) }
     var dialog by remember { mutableStateOf(Dlg.NONE) }
     var job by remember { mutableStateOf<Job?>(null) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     LaunchedEffect(Unit) {
+        if (LocalDateTime.now().hour in 0..4) store.nightOwl = true
         while (true) {
             today = LocalDate.now()
-            delay(60_000)
+            nowDt = LocalDateTime.now()
+            delay(30_000)
         }
     }
     LaunchedEffect(banner) {
@@ -248,16 +256,82 @@ fun App() {
         ContractWidget.updateAll(ctx)
     }
 
+    fun nextJoke() {
+        var i: Int
+        do {
+            i = JOKES.indices.random()
+        } while (i == lastJoke && JOKES.size > 1)
+        lastJoke = i
+        joke = JOKES[i]
+        store.jokesRead = store.jokesRead + 1
+    }
+
+    fun resetAll() {
+        job?.cancel()
+        overlay = null
+        store.clear()
+        store.homeSince = -1L
+        store.departure = -1L
+        store.leaveDays = 0
+        store.callNotified = false
+        store.resets = store.resets + 1
+        contract = null
+        departure = null
+        unitIdx = 0
+        startingContract = false
+        pickingDeparture = false
+        onboard = 0
+        setPhase(Phase.NONE)
+        say("Начинаем с чистого листа ⚓")
+    }
+
+    fun askReset() {
+        confirm = when (phase) {
+            Phase.CONTRACT -> Confirm(
+                "Сбросить контракт?",
+                "Контракт НЕ сохранится: ни в историю, ни в ачивки. Вернёмся в главное меню, как будто ничего не было.",
+                "Списать на берег",
+                "Остаюсь на вахте"
+            ) { resetAll() }
+            Phase.ROAD_HOME -> Confirm(
+                "Сбросить дорогу домой?",
+                "Маршрут и напоминания пропадут. Вернёмся в главное меню.",
+                "Вернуться в порт",
+                "Продолжу путь"
+            ) { resetAll() }
+            Phase.HOME -> Confirm(
+                "Сбросить отпуск?",
+                "Счётчик дней дома и дата вылета сотрутся. Вернёмся в главное меню.",
+                "Стереть берег",
+                "Ещё посижу дома"
+            ) { resetAll() }
+            Phase.ROAD_SEA -> Confirm(
+                "Сбросить дорогу на судно?",
+                "Маршрут и напоминания пропадут. Вернёмся в главное меню.",
+                "Развернуть курс",
+                "Следую прежним курсом"
+            ) { resetAll() }
+            Phase.NONE -> null
+        }
+    }
+
     LaunchedEffect(phase, trip) { TripNotifier.refresh(ctx) }
 
-    ShakeEffect { say(SHAKES.random()) }
+    ShakeEffect {
+        store.shakes = store.shakes + 1
+        val soon = phase == Phase.HOME &&
+            homeState(store.homeSinceDate(LocalDate.now()), store.leaveTotal(), departure, LocalDate.now()).soonSea
+        say(shakePool(phase, soon).random())
+    }
 
     val c = contract
     val st = if (c != null) computeState(c, today) else null
     val stage = if (st != null) stageOf(st) else null
     val canLeave = stage == Stage.AT_100 || stage == Stage.OVER || stage == Stage.DISASTER
-    val showSetup = startingContract || phase == Phase.NONE || (phase == Phase.CONTRACT && c == null)
-    val cancelStart: (() -> Unit)? = if (startingContract) ({ startingContract = false }) else null
+    val seaSetup = phase == Phase.NONE && onboard == 4
+    val showSetup = startingContract || seaSetup || (phase == Phase.CONTRACT && c == null)
+    val cancelStart: (() -> Unit)? =
+        if (startingContract) ({ startingContract = false }) else if (seaSetup) ({ onboard = 0 }) else null
 
     GlassBackground {
         Column(
@@ -279,8 +353,8 @@ fun App() {
                     .pointerInput(Unit) {
                         detectTapGestures(onLongPress = {
                             job?.cancel()
-                            fx++
-                            Sfx.win(ctx)
+                            Sfx.chime(ctx)
+                            store.secrets = store.secrets + 1
                             var pick: Int
                             do {
                                 pick = SECRETS.indices.random()
@@ -301,6 +375,34 @@ fun App() {
                     if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     say("Поехали! Счётчик запущен ⚓")
                 }
+            } else if (phase == Phase.NONE) {
+                OnboardingSection(
+                    step = onboard,
+                    today = today,
+                    onStep = { onboard = it },
+                    onDeparture = { d ->
+                        store.homeSince = today.toEpochDay()
+                        store.departure = d.toEpochDay()
+                        departure = d
+                        store.leaveDays = maxOf(1, (d.toEpochDay() - today.toEpochDay()).toInt())
+                        store.callNotified = false
+                        onboard = 0
+                        setPhase(Phase.HOME)
+                        if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        say("Дата вылета: " + formatDate(d))
+                    },
+                    onSince = { days ->
+                        store.homeSince = today.toEpochDay() - days
+                        store.departure = -1L
+                        departure = null
+                        store.leaveDays = 0
+                        store.callNotified = false
+                        onboard = 0
+                        setPhase(Phase.HOME)
+                        if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        say("Добро пожаловать домой 🏡")
+                    }
+                )
             } else if (phase == Phase.HOME) {
                 val hs = homeState(store.homeSinceDate(today), store.leaveTotal(), departure, today)
                 HomeSection(
@@ -309,6 +411,7 @@ fun App() {
                     picking = pickingDeparture,
                     onPickStart = { pickingDeparture = true },
                     onPickDone = { d ->
+                        if (hs.boardingDay) store.postponed = store.postponed + 1
                         store.departure = d.toEpochDay()
                         departure = d
                         pickingDeparture = false
@@ -338,6 +441,7 @@ fun App() {
                             store.departure = -1L
                             departure = null
                             setPhase(Phase.ROAD_SEA)
+                            store.earlySea = store.earlySea + 1
                             say("Рвёшься в море раньше срока. Уважаю ⚓")
                         }
                     },
@@ -423,7 +527,7 @@ fun App() {
                     RoadSection(toHome, today, { editingTrip = true }, arrive)
                 }
             } else if (c != null && st != null && stage != null) {
-                CounterCard(st, stage, unitIdx) { unitIdx = (unitIdx + 1) % UNITS.size }
+                CounterCard(st, stage, unitValue(c, st, nowDt, unitIdx), unitIdx) { unitIdx = (unitIdx + 1) % UNITS.size }
                 Spacer(Modifier.height(16.dp))
                 ShipProgress(st.percent, stage)
                 Spacer(Modifier.height(4.dp))
@@ -498,6 +602,23 @@ fun App() {
                     color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp, textAlign = TextAlign.Center
                 )
             }
+            Spacer(Modifier.height(16.dp))
+            GlassButton("😂 Внимание, анекдот!", Modifier.fillMaxWidth(), Color(0xFFFBBF24)) { nextJoke() }
+            Spacer(Modifier.height(12.dp))
+            GlassButton(
+                if (jokesOn) "🔔 Анекдот в 12:00: включён" else "🔕 Анекдот в 12:00: выключен",
+                Modifier.fillMaxWidth()
+            ) {
+                jokesOn = !jokesOn
+                store.jokesPush = jokesOn
+                JokeAlarm.schedule(ctx)
+                if (jokesOn && Build.VERSION.SDK_INT >= 33) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                say(if (jokesOn) "Каждый день в 12:00 жди анекдот" else "Анекдоты по расписанию отключены")
+            }
+            if (phase != Phase.NONE) {
+                Spacer(Modifier.height(12.dp))
+                GlassButton("↩️ Сбросить фазу", Modifier.fillMaxWidth(), Color(0xFFF87171)) { askReset() }
+            }
             Spacer(Modifier.height(24.dp))
         }
 
@@ -551,6 +672,19 @@ fun App() {
         )
     }
 
+    val jk = joke
+    if (jk != null) {
+        GlassConfirm(
+            title = "Внимание, анекдот!",
+            text = jk,
+            confirm = "Ещё один!",
+            dismiss = "Хватит",
+            tint = Color(0xFFFBBF24),
+            onConfirm = { nextJoke() },
+            onDismiss = { joke = null }
+        )
+    }
+
     if (dialog == Dlg.ACH) {
         val hist = store.history()
         val maxEl = maxOf(st?.elapsed ?: 0, hist.maxOfOrNull { it.elapsed } ?: 0)
@@ -558,7 +692,15 @@ fun App() {
             st?.percent ?: 0.0,
             hist.maxOfOrNull { if (it.total > 0) it.elapsed * 100.0 / it.total else 0.0 } ?: 0.0
         )
-        val list = achievements(maxEl, maxPct, hist.size, store.survived, store.homeCount, store.windowSeats, store.maxSegments, store.tripsDone)
+        val maxOver = maxOf(st?.overdue ?: 0, hist.maxOfOrNull { it.elapsed - it.total } ?: 0)
+        val list = achievements(
+            AchInput(
+                maxEl, maxPct, maxOver, hist.size, store.survived, store.homeCount,
+                store.windowSeats, store.maxSegments, store.tripsDone,
+                store.jokesRead, store.secrets, store.shakes, store.earlySea,
+                store.postponed, store.resets, store.nightOwl
+            )
+        )
         AlertDialog(
             onDismissRequest = { dialog = Dlg.NONE },
             containerColor = Color(0xFF10263F),
@@ -664,7 +806,7 @@ fun SetupCard(today: LocalDate, onCancel: (() -> Unit)? = null, onStart: (Contra
 }
 
 @Composable
-fun CounterCard(st: ContractState, stage: Stage, unitIdx: Int, onUnit: () -> Unit) {
+fun CounterCard(st: ContractState, stage: Stage, value: Int, unitIdx: Int, onUnit: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().glass(RoundedCornerShape(36.dp), 0.14f).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -676,7 +818,6 @@ fun CounterCard(st: ContractState, stage: Stage, unitIdx: Int, onUnit: () -> Uni
         ) { h ->
             Text(h, color = Color.White.copy(alpha = 0.9f), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         }
-        val value = convertUnits(displayDays(st), unitIdx)
         var target by remember { mutableIntStateOf(0) }
         LaunchedEffect(value) { target = value }
         val shown by animateIntAsState(target, tween(1200, easing = FastOutSlowInEasing), label = "num")
@@ -1024,4 +1165,74 @@ fun RoadSection(toHome: Boolean, today: LocalDate, onAddTrip: () -> Unit, onArri
         Modifier.fillMaxWidth(),
         Color(0xFF34D399)
     ) { onArrive() }
+}
+
+@Composable
+fun InfoCard(title: String, text: String) {
+    Column(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(36.dp), 0.14f).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text(text, color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+fun SinceHomeCard(onDone: (Int) -> Unit, onBack: () -> Unit) {
+    var n by remember { mutableIntStateOf(0) }
+    var u by remember { mutableIntStateOf(0) }
+    val units = remember { listOf("дней", "недель", "месяцев") }
+    val factors = remember { listOf(1, 7, 30) }
+    Column(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(32.dp), 0.14f).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Сколько уже сидишь дома?", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Необязательно. Если не знаешь, отсчёт пойдёт с сегодняшнего дня.",
+            color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassDropdown("Сколько", n.toString(), (0..60).map { it.toString() }, Modifier.weight(1f)) { n = it }
+            GlassDropdown("Единица", units[u], units, Modifier.weight(1f)) { u = it }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassButton("Назад", Modifier.weight(1f)) { onBack() }
+            GlassButton("Готово", Modifier.weight(1f), Color(0xFF34D399)) { onDone(n * factors[u]) }
+        }
+        GlassButton("Не знаю, считай с сегодня", Modifier.fillMaxWidth()) { onDone(0) }
+    }
+}
+
+@Composable
+fun OnboardingSection(
+    step: Int,
+    today: LocalDate,
+    onStep: (Int) -> Unit,
+    onDeparture: (LocalDate) -> Unit,
+    onSince: (Int) -> Unit
+) {
+    when (step) {
+        1 -> {
+            InfoCard("Знаешь дату вылета?", "Если знаешь, посчитаю дни до выхода в море.")
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GlassButton("Да, знаю", Modifier.weight(1f), Color(0xFF34D399)) { onStep(2) }
+                GlassButton("Пока нет", Modifier.weight(1f)) { onStep(3) }
+            }
+            Spacer(Modifier.height(12.dp))
+            GlassButton("Назад", Modifier.fillMaxWidth()) { onStep(0) }
+        }
+        2 -> DateCard("Когда вылет?", today, today.plusDays(30), "Готово", onDeparture) { onStep(1) }
+        3 -> SinceHomeCard(onSince) { onStep(1) }
+        else -> {
+            InfoCard("Где ты сейчас?", "Выбери, и я подстрою приложение под тебя.")
+            Spacer(Modifier.height(16.dp))
+            GlassButton("🏡 Я дома", Modifier.fillMaxWidth(), Color(0xFF34D399)) { onStep(1) }
+            Spacer(Modifier.height(12.dp))
+            GlassButton("⚓ Я на судне", Modifier.fillMaxWidth(), Color(0xFF38BDF8)) { onStep(4) }
+        }
+    }
 }

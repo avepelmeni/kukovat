@@ -1,6 +1,7 @@
 package com.kukovat.app
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
@@ -65,4 +66,22 @@ fun homeState(homeSince: LocalDate, leaveTotal: Int, departure: LocalDate?, toda
     val daysToTarget = ChronoUnit.DAYS.between(today, target).toInt()
     val soon = !today.isBefore(target.minusMonths(1))
     return HomeState(daysHome, leaveTotal, leaveEnd, soon, departure, daysToTarget)
+}
+
+private fun watchIndex(dt: LocalDateTime): Long =
+    dt.toLocalDate().toEpochDay() * 2 + (if (dt.hour >= 12) 1 else 0)
+
+/** Значение счётчика в выбранных единицах. Дни считаются по датам, остальное — по реальному времени. */
+fun unitValue(c: Contract, st: ContractState, now: LocalDateTime, u: Int): Int {
+    if (u == 0) return displayDays(st)
+    if (!st.isOver && st.remaining <= 0) return 0
+    val e = c.end.atStartOfDay()
+    val minutes = (if (st.isOver) ChronoUnit.MINUTES.between(e, now) else ChronoUnit.MINUTES.between(now, e))
+        .coerceAtLeast(0L)
+    return when (u) {
+        1 -> Math.round(minutes / 60.0).toInt()
+        2 -> abs(watchIndex(e) - watchIndex(now)).toInt()
+        3 -> Math.round(minutes / 1440.0 * 5).toInt()
+        else -> Math.round(minutes / 1440.0 * 3).toInt()
+    }
 }

@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
             ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<MilestoneWorker>(12, TimeUnit.HOURS).build()
         )
+        JokeAlarm.schedule(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) { App() }
         }

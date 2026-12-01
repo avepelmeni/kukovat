@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -255,7 +257,9 @@ fun GlassConfirm(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+                Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                    Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassButton(dismiss, Modifier.weight(1f)) { onDismiss() }
                     GlassButton(confirm, Modifier.weight(1f), tint) { onConfirm() }

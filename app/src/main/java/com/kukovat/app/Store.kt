@@ -106,4 +106,36 @@ class Store(ctx: Context) {
     var tripsDone: Int
         get() = sp.getInt("tripsDone", 0)
         set(v) { sp.edit().putInt("tripsDone", v).apply() }
+
+    var jokesRead: Int
+        get() = sp.getInt("jokesRead", 0)
+        set(v) { sp.edit().putInt("jokesRead", v).apply() }
+
+    var secrets: Int
+        get() = sp.getInt("secrets", 0)
+        set(v) { sp.edit().putInt("secrets", v).apply() }
+
+    var shakes: Int
+        get() = sp.getInt("shakes", 0)
+        set(v) { sp.edit().putInt("shakes", v).apply() }
+
+    var earlySea: Int
+        get() = sp.getInt("earlySea", 0)
+        set(v) { sp.edit().putInt("earlySea", v).apply() }
+
+    var postponed: Int
+        get() = sp.getInt("postponed", 0)
+        set(v) { sp.edit().putInt("postponed", v).apply() }
+
+    var resets: Int
+        get() = sp.getInt("resets", 0)
+        set(v) { sp.edit().putInt("resets", v).apply() }
+
+    var nightOwl: Boolean
+        get() = sp.getBoolean("nightOwl", false)
+        set(v) { sp.edit().putBoolean("nightOwl", v).apply() }
+
+    var jokesPush: Boolean
+        get() = sp.getBoolean("jokesPush", true)
+        set(v) { sp.edit().putBoolean("jokesPush", v).apply() }
 }

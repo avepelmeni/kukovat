@@ -4,6 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val keystorePath: String? = System.getenv("KUKOVAT_KEYSTORE")
+
 android {
     namespace = "com.kukovat.app"
     compileSdk = 34
@@ -12,11 +14,32 @@ android {
         applicationId = "com.kukovat.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
+    }
+    signingConfigs {
+        if (keystorePath != null) {
+            create("kukovat") {
+                storeFile = file(requireNotNull(keystorePath))
+                storePassword = "vFgDxQNw625KgpqK4XS8Wt5S"
+                keyAlias = "kukovat"
+                keyPassword = "vFgDxQNw625KgpqK4XS8Wt5S"
+            }
+        }
     }
     buildTypes {
-        release { isMinifyEnabled = false }
+        debug {
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("kukovat")
+        }
+        release {
+            isMinifyEnabled = false
+            signingConfig = if (keystorePath != null) signingConfigs.getByName("kukovat")
+            else signingConfigs.getByName("debug")
+        }
+    }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

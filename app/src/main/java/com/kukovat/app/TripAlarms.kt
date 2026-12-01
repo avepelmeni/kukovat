@@ -11,6 +11,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.os.Handler
+import android.os.Looper
 import android.media.RingtoneManager
 import android.os.Build
 import java.time.LocalDate
@@ -91,11 +93,15 @@ object TripAlarms {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val kind = intent.getStringExtra("kind") ?: "tick"
+        val pending = if (kind == "loud") goAsync() else null
         if (kind != "tick") {
             TripNotifier.alert(ctx, kind, intent.getStringExtra("title") ?: "", intent.getStringExtra("text") ?: "")
         }
         TripNotifier.refresh(ctx)
         ContractWidget.updateAll(ctx)
+        if (pending != null) {
+            TripNotifier.playLoud(ctx) { pending.finish() }
+        }
     }
 }
 
@@ -107,6 +113,7 @@ class BootReceiver : BroadcastReceiver() {
             TripAlarms.schedule(ctx, trip)
             TripNotifier.refresh(ctx)
         }
+        JokeAlarm.schedule(ctx)
         ContractWidget.updateAll(ctx)
     }
 }
@@ -130,14 +137,9 @@ object TripNotifier {
         if (!allowed(ctx)) return
         val m = nm(ctx)
         val channel = if (kind == "loud") {
-            val c = NotificationChannel("trip_loud_v1", "Громкие напоминания о рейсе", NotificationManager.IMPORTANCE_HIGH)
-            c.setSound(
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
+            // Звук играет сам приложением через громкость будильника, канал только вибрирует
+            val c = NotificationChannel("trip_loud_v2", "Громкие напоминания о рейсе", NotificationManager.IMPORTANCE_HIGH)
+            c.setSound(null, null)
             c.enableVibration(true)
             c.vibrationPattern = longArrayOf(0, 600, 300, 600, 300, 600)
             c
@@ -154,6 +156,36 @@ object TripNotifier {
             .setCategory(Notification.CATEGORY_REMINDER)
             .build()
         m.notify(ALERT_BASE + (System.currentTimeMillis() % 1000).toInt(), n)
+    }
+
+    /** Играет мелодию будильника на громкости будильника около 10 секунд. */
+    fun playLoud(ctx: Context, onDone: () -> Unit) {
+        try {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            val r = RingtoneManager.getRingtone(ctx, uri)
+            if (r == null) {
+                onDone()
+                return
+            }
+            r.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            if (Build.VERSION.SDK_INT >= 28) r.isLooping = true
+            r.play()
+            Handler(Looper.getMainLooper()).postDelayed({
+                try {
+                    r.stop()
+                } catch (e: Exception) {
+                }
+                onDone()
+            }, 10_000L)
+        } catch (e: Exception) {
+            onDone()
+        }
     }
 
     fun cancelLive(ctx: Context) {

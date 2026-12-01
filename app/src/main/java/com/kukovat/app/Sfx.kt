@@ -19,6 +19,7 @@ object Sfx {
 
     fun win(ctx: Context) = play(ctx, "snd_win") { fanfare() }
     fun laugh(ctx: Context) = play(ctx, "snd_laugh") { laugh() }
+    fun chime(ctx: Context) = play(ctx, "snd_secret") { chimeSynth() }
 
     private fun play(ctx: Context, resName: String, synth: () -> ShortArray) {
         val id = ctx.resources.getIdentifier(resName, "raw", ctx.packageName)
@@ -81,6 +82,10 @@ object Sfx {
     private fun fanfare(): ShortArray =
         tone(listOf(523.0), 0.12) + tone(listOf(659.0), 0.12) + tone(listOf(784.0), 0.12) +
             tone(listOf(523.0, 659.0, 784.0, 1047.0), 0.8)
+
+    private fun chimeSynth(): ShortArray =
+        tone(listOf(659.0), 0.06) + tone(listOf(784.0), 0.06) + tone(listOf(1047.0), 0.06) +
+            tone(listOf(1319.0, 1568.0), 0.22, 0.3)
 
     private fun laugh(): ShortArray {
         var out = ShortArray(0)
